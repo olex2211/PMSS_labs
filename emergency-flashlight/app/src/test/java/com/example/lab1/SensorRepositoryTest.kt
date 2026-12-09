@@ -1,18 +1,17 @@
 package com.example.lab1
 
-import com.example.lab1.repository.ActuatorEvent
-import com.example.lab1.repository.ActuatorEventDao
-import com.example.lab1.repository.CloudApi
-import com.example.lab1.repository.ControlResponse
-import com.example.lab1.repository.OfflineException
-import com.example.lab1.repository.SensorDao
-import com.example.lab1.repository.SensorReading
-import com.example.lab1.repository.SensorRecord
-import com.example.lab1.repository.SensorPayload
-import com.example.lab1.repository.SensorRepository
-import com.example.lab1.repository.StorageConfig
-import com.example.lab1.repository.UploadResponse
-import com.example.lab1.repository.toPayload
+import com.example.lab1.data.local.ActuatorEvent
+import com.example.lab1.data.local.ActuatorEventDao
+import com.example.lab1.data.remote.CloudApi
+import com.example.lab1.data.remote.ControlResponse
+import com.example.lab1.domain.repository.OfflineException
+import com.example.lab1.data.local.SensorDao
+import com.example.lab1.domain.model.SensorReading
+import com.example.lab1.data.local.SensorRecord
+import com.example.lab1.data.remote.SensorPayload
+import com.example.lab1.data.repository.DefaultSensorRepository
+import com.example.lab1.domain.model.StorageConfig
+import com.example.lab1.data.remote.toPayload
 import com.google.gson.Gson
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -33,10 +32,9 @@ class SensorRepositoryTest {
         var failAfter: Int? = null
         var control: ControlResponse? = null
         val sent = mutableListOf<SensorPayload>()
-        override suspend fun upload(payload: SensorPayload): UploadResponse {
+        override suspend fun upload(eventId: String, payload: SensorPayload) {
             if (failing || (failAfter != null && sent.size >= failAfter!!)) throw IOException("no route to host")
             sent += payload
-            return UploadResponse("key-${sent.size}")
         }
         override suspend fun readControl(): Response<ControlResponse?> {
             if (failing) throw IOException("no route to host")
@@ -93,7 +91,7 @@ class SensorRepositoryTest {
         SensorReading(x = 1f, y = 2f, z = 9.81f, magnitudeG = 1f, shake = shake, timestamp = t)
 
     private class Env(val api: FakeApi = FakeApi(), val dao: FakeSensorDao = FakeSensorDao(), val events: FakeEventDao = FakeEventDao()) {
-        val repository = SensorRepository(api, dao, events, UnconfinedTestDispatcher())
+        val repository = DefaultSensorRepository(api, dao, events, UnconfinedTestDispatcher())
     }
 
     @Test fun recordWritesToTheDatabaseWithoutTouchingTheNetwork() = runTest {
@@ -109,7 +107,7 @@ class SensorRepositoryTest {
         val result = env.repository.save(reading(1)).getOrThrow()
         assertEquals(1, result.sent)
         assertEquals(0, result.left)
-        assertEquals("key-1", result.lastKey)
+        assertEquals(env.dao.rows.value.single().eventId, result.lastKey)
         assertTrue(env.dao.rows.value.single().synced)
     }
 
@@ -158,7 +156,7 @@ class SensorRepositoryTest {
         val env = Env(api = FakeApi().apply { failing = true })
         env.repository.save(reading(1))
         // A new repository over the same database models an application restart.
-        val restarted = SensorRepository(env.api.apply { failing = false }, env.dao, env.events, UnconfinedTestDispatcher())
+        val restarted = DefaultSensorRepository(env.api.apply { failing = false }, env.dao, env.events, UnconfinedTestDispatcher())
         assertEquals(1, restarted.syncPending().getOrThrow().sent)
     }
 

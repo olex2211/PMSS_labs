@@ -1,9 +1,9 @@
 package com.example.lab1
 
-import com.example.lab1.decision.CloudCommandTracker
-import com.example.lab1.decision.DecisionEngine
-import com.example.lab1.decision.LightCommand
-import com.example.lab1.decision.LightSource
+import com.example.lab1.domain.rule.CloudCommandTracker
+import com.example.lab1.domain.rule.DecisionEngine
+import com.example.lab1.domain.rule.LightCommand
+import com.example.lab1.domain.rule.LightSource
 import org.junit.Assert.*
 import org.junit.Test
 

@@ -1,15 +1,15 @@
 package com.example.lab1
 
-import com.example.lab1.analytics.AnalyticsState
-import com.example.lab1.analytics.chartPoints
-import com.example.lab1.analytics.withPoints
-import com.example.lab1.repository.SensorRecord
+import com.example.lab1.presentation.analytics.AnalyticsState
+import com.example.lab1.presentation.analytics.chartPoints
+import com.example.lab1.presentation.analytics.withPoints
+import com.example.lab1.domain.model.SensorReading
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AnalyticsStateTest {
     private fun row(t: Long, g: Float, shake: Boolean = false) =
-        SensorRecord(id = t, timestamp = t, sensorValue = g, x = 0f, y = 0f, z = 9.81f, actionTriggered = shake)
+        SensorReading(id = t, timestamp = t, magnitudeG = g, x = 0f, y = 0f, z = 9.81f, shake = shake)
 
     @Test fun roomOrderIsReversedForTheChart() {
         val newestFirst = listOf(row(3, 1.0f), row(2, 1.0f), row(1, 1.0f))

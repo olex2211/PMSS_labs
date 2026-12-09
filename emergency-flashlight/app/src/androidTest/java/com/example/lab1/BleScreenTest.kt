@@ -4,9 +4,9 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
-import com.example.lab1.flashlight.*
-import com.example.lab1.helpers.ble.ConnectionStatus
-import com.example.lab1.helpers.ble.FlashlightBleProfile
+import com.example.lab1.presentation.dashboard.*
+import com.example.lab1.domain.repository.ConnectionStatus
+import com.example.lab1.domain.rule.FlashlightBleProfile
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test

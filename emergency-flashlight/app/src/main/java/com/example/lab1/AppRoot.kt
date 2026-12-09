@@ -1,5 +1,8 @@
 package com.example.lab1
 
+import com.example.lab1.presentation.settings.SettingsScreen
+import com.example.lab1.presentation.settings.SettingsViewModel
+import org.koin.androidx.compose.koinViewModel
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -21,10 +24,10 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
-import com.example.lab1.analytics.AnalyticsScreen
-import com.example.lab1.analytics.AnalyticsViewModel
-import com.example.lab1.flashlight.FlashlightScreen
-import com.example.lab1.flashlight.FlashlightViewModel
+import com.example.lab1.presentation.analytics.AnalyticsScreen
+import com.example.lab1.presentation.analytics.AnalyticsViewModel
+import com.example.lab1.presentation.dashboard.FlashlightScreen
+import com.example.lab1.presentation.dashboard.FlashlightViewModel
 
 /** Two tabs without a navigation library: the tab index is the only navigation state. */
 @Composable
@@ -34,7 +37,8 @@ fun AppRoot(flashlight: FlashlightViewModel, analytics: AnalyticsViewModel, onRe
         bottomBar = {
             NavigationBar {
                 NavigationBarItem(selected = tab == 0, onClick = { tab = 0},
-                    icon = { TabIcon(chart = false) }, label = { Text("Control") })
+                    icon = { TabIcon(chart = false) }, label = { Text("Dashboard") })
+                NavigationBarItem(selected = tab == 2, onClick = { tab = 2 }, icon = { Text("⚙") }, label = { Text("Settings") })
                 NavigationBarItem(selected = tab == 1, onClick = { tab = 1 },
                     icon = { TabIcon(chart = true) }, label = { Text("Analytics") })
             }
@@ -44,7 +48,8 @@ fun AppRoot(flashlight: FlashlightViewModel, analytics: AnalyticsViewModel, onRe
         Box(Modifier.padding(padding).consumeWindowInsets(padding)) {
             when (tab) {
                 0 -> FlashlightScreen(flashlight, onRequestCamera)
-                else -> AnalyticsScreen(analytics)
+                1 -> AnalyticsScreen(analytics)
+                else -> SettingsScreen(koinViewModel<SettingsViewModel>())
             }
         }
     }

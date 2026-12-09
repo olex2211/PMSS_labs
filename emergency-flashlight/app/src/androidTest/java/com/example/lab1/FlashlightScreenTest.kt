@@ -1,6 +1,6 @@
 package com.example.lab1
 
-import com.example.lab1.flashlight.FlashlightViewModel
+import com.example.lab1.presentation.dashboard.FlashlightViewModel
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText

@@ -1,9 +1,9 @@
 package com.example.lab1
 
-import com.example.lab1.helpers.ml.Activity
-import com.example.lab1.helpers.ml.AxisMap
-import com.example.lab1.helpers.ml.ImuWindowBuilder
-import com.example.lab1.helpers.ml.Prediction
+import com.example.lab1.domain.model.Activity
+import com.example.lab1.domain.rule.AxisMap
+import com.example.lab1.domain.rule.ImuWindowBuilder
+import com.example.lab1.domain.model.Prediction
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -75,12 +75,12 @@ class ImuWindowBuilderTest {
         assertEquals(100.0, c.fill.toDouble(), 2.0)
     }
 
-    @Test fun longGapResetsTheClockWithoutFillingRows() {
+    @Test fun longGapStartsAFreshWindowWithoutMixingStaleReadings() {
         val b = ImuWindowBuilder()
         val t = feed(b, 50, 0f, 0f, g)
-        val before = b.fill
         feed(b, 1, 0f, 0f, g, t + 60_000_000_000L)
-        assertEquals(before + 1, b.fill)
+        assertEquals(1, b.fill)
+        assertNull(b.windowIfDue())
     }
 
     @Test fun nonFiniteValuesAreIgnored() {
@@ -123,5 +123,21 @@ class PredictionTest {
 
     @Test(expected = IllegalArgumentException::class) fun wrongSizeIsRejected() {
         Prediction.fromScores(floatArrayOf(1f, 0f))
+    }
+
+    @Test fun invalidScoresAreRejectedBeforeTheyReachTheUi() {
+        for (value in listOf(Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY, -0.1f, 1.1f)) {
+            val scores = floatArrayOf(0.1f, 0.1f, 0.1f, 0.4f, 0.1f, 0.2f)
+            scores[0] = value
+            assertThrows("score $value", IllegalArgumentException::class.java) { Prediction.fromScores(scores) }
+        }
+    }
+
+    @Test fun aTieKeepsStableClassOrderAndCopiesTheScores() {
+        val scores = floatArrayOf(0.5f,0.5f,0f,0f,0f,0f)
+        val prediction = Prediction.fromScores(scores)
+        assertEquals(Activity.Walking, prediction.activity)
+        scores[0] = 0f
+        assertEquals(0.5f,prediction.scores.first(),0f)
     }
 }
