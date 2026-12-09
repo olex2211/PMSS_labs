@@ -4,9 +4,9 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.example.lab1.repository.ActuatorEvent
-import com.example.lab1.repository.AppDatabase
-import com.example.lab1.repository.SensorRecord
+import com.example.lab1.data.local.ActuatorEvent
+import com.example.lab1.data.local.AppDatabase
+import com.example.lab1.data.local.SensorRecord
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After

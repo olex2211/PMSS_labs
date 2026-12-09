@@ -2,8 +2,8 @@ package com.example.lab1
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.example.lab1.helpers.ml.ImuWindowBuilder
-import com.example.lab1.helpers.ml.TfliteActivityModel
+import com.example.lab1.domain.rule.ImuWindowBuilder
+import com.example.lab1.data.ml.TfliteActivityModel
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before

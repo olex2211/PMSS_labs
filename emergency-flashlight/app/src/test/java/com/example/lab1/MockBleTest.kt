@@ -1,6 +1,8 @@
 package com.example.lab1
 
-import com.example.lab1.helpers.ble.*
+import com.example.lab1.data.ble.*
+import com.example.lab1.domain.repository.*
+import com.example.lab1.domain.rule.FlashlightBleProfile
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
