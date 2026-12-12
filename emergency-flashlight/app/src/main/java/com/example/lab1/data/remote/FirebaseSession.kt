@@ -4,6 +4,7 @@ import com.example.lab1.BuildConfig
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -27,7 +28,14 @@ class FirebaseSession(context: Context) : Interceptor {
   return uid to token
  }
  override fun intercept(chain:Interceptor.Chain): Response {
-  val (uid,token)=session(); val original=chain.request()
+  val (uid, token) = try {
+      session()
+  } catch (error: JSONException) {
+      throw IOException("Invalid Firebase authentication response", error)
+  } catch (error: NumberFormatException) {
+      throw IOException("Invalid Firebase session lifetime", error)
+  }
+  val original = chain.request()
   val url=original.url.newBuilder().encodedPath("/users/"+uid+original.url.encodedPath).addQueryParameter("auth",token).build()
   return chain.proceed(original.newBuilder().url(url).build())
  }

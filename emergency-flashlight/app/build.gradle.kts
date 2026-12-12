@@ -34,11 +34,10 @@ android {
         buildConfigField("String", "FIREBASE_API_KEY", "\"$firebaseApiKey\"")
     }
 
-    signingConfigs {
-        create("release") {
-            val signingFile = rootProject.file(".signing/release.properties")
-            check(signingFile.exists()) { "Missing local signing configuration: " + signingFile.absolutePath }
-            run {
+    val signingFile = rootProject.file(".signing/release.properties")
+    if (signingFile.isFile) {
+        signingConfigs {
+            create("release") {
                 val signingValues = Properties().apply { signingFile.inputStream().use { load(it) } }
                 storeFile = rootProject.file(".signing/" + signingValues.getProperty("storeFile"))
                 storePassword = signingValues.getProperty("storePassword")
@@ -52,7 +51,7 @@ android {
         debug { enableUnitTestCoverage = true; enableAndroidTestCoverage = true }
         release {
             isDebuggable = false
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.findByName("release")
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")

@@ -1,10 +1,13 @@
 package com.example.lab1.presentation.dashboard
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import com.example.lab1.presentation.common.number
+
 @Composable
 fun RecentReadingsCard(state: FlashlightUiState) {
  Card { Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {

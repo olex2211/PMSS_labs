@@ -2,25 +2,18 @@ package com.example.lab1.presentation.dashboard
 
 import com.example.lab1.domain.model.Acceleration
 import com.example.lab1.data.logging.BleLogger
-import com.example.lab1.data.local.toReading
-import android.app.Application
 import com.example.lab1.data.logging.AppLog as Log
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
+import com.example.lab1.domain.model.RuleSettings
+import com.example.lab1.domain.usecase.ApplySmartRuleUseCase
+import com.example.lab1.domain.usecase.RecordReadingUseCase
 import androidx.lifecycle.viewModelScope
-import com.example.lab1.FlashlightApp
 import com.example.lab1.domain.rule.CloudCommandTracker
-import com.example.lab1.domain.rule.DecisionEngine
 import com.example.lab1.domain.rule.LightCommand
 import com.example.lab1.domain.rule.LightDecision
 import com.example.lab1.domain.rule.LightSource
-import com.example.lab1.data.sensor.*
-import com.example.lab1.data.actuator.*
-import com.example.lab1.data.local.*
-import com.example.lab1.data.remote.*
 import com.example.lab1.domain.rule.*
-import com.example.lab1.data.ble.*
 import com.example.lab1.domain.repository.*
-import com.example.lab1.data.ml.*
 import com.example.lab1.domain.model.Activity
 import com.example.lab1.domain.rule.ImuWindowBuilder
 import com.example.lab1.domain.model.Prediction
@@ -44,24 +37,24 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-class FlashlightViewModel(application: Application,
-    private val repository: com.example.lab1.domain.repository.SensorRepository,
-    private val settings: FlashlightSettings,
-    private val sensor: SensorReader,
-    private val scanner: MockBleScanner,
+class FlashlightViewModel(
+    private val repository: SensorRepository,
+    private val settings: SettingsRepository,
+    private val sensor: SensorSource,
+    private val scanner: BleScanner,
     private val connector: IBleConnector,
-    private val network: NetworkMonitor,
-    private val vibrator: VibrationActuator
-) : AndroidViewModel(application) {
+    private val network: NetworkSource,
+    private val vibrator: HapticActuator,
+    private val flashlight: LightActuator,
+    private val modelFactory: ActivityModelFactory,
+    private val smartRule: ApplySmartRuleUseCase,
+    private val recordReading: RecordReadingUseCase,
+) : ViewModel() {
     private val _state = MutableStateFlow(FlashlightUiState())
     val state: StateFlow<FlashlightUiState> = _state.asStateFlow()
     private val _events = Channel<FlashlightEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
-    private val detector = ShakeDetector(settings.threshold())
-    private val flashlight = FlashlightController(application) { torch ->
-        _state.update { it.copy(torch = torch) }
-    }
-    private val engine = DecisionEngine()
+    private val detector = ShakeDetector(settings.rules.value.thresholdG)
     private val cloudCommands = CloudCommandTracker()
     private val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.getDefault())
     private var sensorJob: Job? = null
@@ -72,6 +65,7 @@ class FlashlightViewModel(application: Application,
     private var networkJob: Job? = null
     private var commandJob: Job? = null
     private var lastRecordMs = 0L
+    private var commandErrorShown = false
     private var pendingNotified = false
     private var lastUiNanos = 0L
     private var peakG = 0f
@@ -84,8 +78,9 @@ class FlashlightViewModel(application: Application,
     private var lastActivity: Activity? = null
 
     init {
+        viewModelScope.launch { flashlight.states.collect { torch -> _state.update { it.copy(torch = torch) } } }
         viewModelScope.launch { settings.rules.collect { rules ->
-            if(detector.thresholdG != rules.thresholdG) detector.thresholdG=rules.thresholdG
+            if (detector.thresholdG != rules.thresholdG) detector.thresholdG = rules.thresholdG
             _state.update { it.copy(thresholdG=rules.thresholdG,automatic=rules.automatic,vibrationEnabled=rules.vibrationEnabled,bleAutomationEnabled=rules.bleAutomationEnabled) }
         } }
 
@@ -94,9 +89,14 @@ class FlashlightViewModel(application: Application,
             sensorName = sensor.name, torch = flashlight.state, cameraPermission = settings.cameraAllowed(),
             online = network.isOnlineNow(), vibratorAvailable = vibrator.available) }
         viewModelScope.launch {
-            runCatching { withContext(Dispatchers.Default) { TfliteActivityModel(application) } }
-                .onSuccess { model = it; _state.update { s -> s.copy(modelReady = true) }; Log.i(ML_TAG, "MODEL loaded " + TfliteActivityModel.MODEL_ASSET) }
-                .onFailure { e -> Log.w(ML_TAG, "MODEL failed", e); _state.update { s -> s.copy(modelError = "Something went wrong") } }
+            runCatching { withContext(Dispatchers.Default) { modelFactory.create() } }
+                .onSuccess { model = it; _state.update { s -> s.copy(modelReady = true) }; Log.i(ML_TAG, "Model loaded") }
+                .onFailure { error ->
+                    if (error is CancellationException) throw error
+                    Log.w(ML_TAG, "Model loading failed", error)
+                    _state.update { it.copy(modelError = "Something went wrong") }
+                    message("Something went wrong")
+                }
         }
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             repository.pending.collect { count -> _state.update { it.copy(pendingCount = count) } }
@@ -121,26 +121,17 @@ class FlashlightViewModel(application: Application,
     /** The only entry point for screen and Activity actions. */
     fun onAction(action: FlashlightAction) {
         when (action) {
-            is FlashlightAction.ThresholdTextChanged -> _state.update { it.copy(thresholdText=action.value.take(64), thresholdError=null) }
-            FlashlightAction.ResetSettings -> onAction(FlashlightAction.ThresholdChanged(2.5f))
-            is FlashlightAction.VibrationChanged -> _state.update { it.copy(vibrationEnabled=action.enabled) }
-            is FlashlightAction.BleAutomationChanged -> _state.update { it.copy(bleAutomationEnabled=action.enabled) }
-            is FlashlightAction.LightChanged -> applyCommand(LightCommand(action.enabled,LightSource.Manual))
             FlashlightAction.Start -> start()
             FlashlightAction.Stop -> stop()
             is FlashlightAction.AutomaticChanged -> {
                 detector.reset()
-                _state.update { it.copy(automatic = action.enabled) }; viewModelScope.launch { settings.save(settings.rules.value.copy(automatic=action.enabled)) }
+                saveRule(settings.rules.value.copy(automatic = action.enabled))
             }
             is FlashlightAction.ThresholdChanged -> if (action.value.isFinite()) {
                 detector.thresholdG = action.value.coerceIn(ShakeDetector.MIN_THRESHOLD_G, ShakeDetector.MAX_THRESHOLD_G)
-                _state.update { it.copy(thresholdG = detector.thresholdG,thresholdText=detector.thresholdG.toString()) }
+                _state.update { it.copy(thresholdG = detector.thresholdG) }
             }
-            FlashlightAction.SaveThreshold -> {
-                val result = com.example.lab1.domain.rule.ThresholdValidator.validate(state.value.thresholdText)
-                if (!result.isValid) _state.update { it.copy(thresholdError=result.error) }
-                else { detector.thresholdG=result.value!!; settings.saveThreshold(result.value); _state.update { it.copy(thresholdG=result.value, thresholdError=null) }; message("Rule saved") }
-            }
+            FlashlightAction.SaveThreshold -> saveRule(settings.rules.value.copy(thresholdG = detector.thresholdG))
             FlashlightAction.ToggleLight -> applyCommand(LightCommand(!state.value.torch.enabled, LightSource.Manual))
             FlashlightAction.TestVibration -> vibrate(LightSource.Manual.name)
             FlashlightAction.RequestCamera -> event(FlashlightEvent.RequestCamera)
@@ -300,7 +291,7 @@ class FlashlightViewModel(application: Application,
             viewModelScope.launch {
                 if(persistReading(reading)) syncPending()
             }
-            engine.onShake(state.value.automatic, flashlight.state.enabled)?.let(::applyDecision)
+            smartRule.onShake(settings.rules.value, flashlight.state.enabled)?.let(::applyDecision)
             if (connector.connection.value == ConnectionStatus.Connected) {
                 if (state.value.automatic && state.value.bleAutomationEnabled) write(FlashlightBleProfile.lightCommand(true), FlashlightBleProfile.COMMAND)
             }
@@ -321,7 +312,9 @@ class FlashlightViewModel(application: Application,
                 val prediction = withContext(Dispatchers.Default) { m.classify(window) }
                 if (active) applyPrediction(prediction)
             } catch (error: CancellationException) { throw error
-            } catch (error: Exception) { Log.w(ML_TAG, "INFERENCE failed", error)
+            } catch (error: Exception) { Log.w(ML_TAG, "Inference failed", error)
+                if (state.value.modelError == null) message("Something went wrong")
+                _state.update { it.copy(modelError = "Something went wrong") }
             } finally { inferenceBusy.set(false) }
         }
     }
@@ -334,7 +327,7 @@ class FlashlightViewModel(application: Application,
             lastActivity = p.activity
             Log.i(ML_TAG, "ACTIVITY " + p.activity.name + " conf=" + String.format(Locale.US, "%.2f", p.confidence) + " recordEveryMs=" + recordIntervalMs)
         }
-        _state.update { it.copy(activity = p.activity, activityConfidence = p.confidence,
+        _state.update { it.copy(modelError = null, activity = p.activity, activityConfidence = p.confidence,
             activityScores = p.scores, recordIntervalMs = recordIntervalMs) }
     }
 
@@ -366,6 +359,7 @@ class FlashlightViewModel(application: Application,
         if (!state.value.cloudEnabled || !state.value.online) return
         repository.readCommand()
             .onSuccess { value ->
+                commandErrorShown = false
                 _state.update { it.copy(cloudCommand = value) }
                 cloudCommands.onRead(value)?.let { enabled ->
                     Log.i(CloudConfig.TAG, "COMMAND control/flashlight=$enabled")
@@ -373,11 +367,15 @@ class FlashlightViewModel(application: Application,
                     applyCommand(LightCommand(enabled, LightSource.Cloud))
                 }
             }
-            .onFailure { error -> Log.i(CloudConfig.TAG, "COMMAND read failed: ${error.message}") }
+            .onFailure { error ->
+                Log.w(CloudConfig.TAG, "Command read failed", error)
+                if (!commandErrorShown) message("Something went wrong")
+                commandErrorShown = true
+            }
     }
 
-    /** Every light change goes through [DecisionEngine]; this is the only place that drives the torch from rules. */
-    private fun applyCommand(command: LightCommand) = applyDecision(engine.onCommand(command, flashlight.state.enabled))
+    /** Every light change goes through [ApplySmartRuleUseCase]; this is the only place that drives the torch from rules. */
+    private fun applyCommand(command: LightCommand) = applyDecision(smartRule.onCommand(command, flashlight.state.enabled))
 
     private fun applyDecision(result: LightDecision) {
         if (result.changed) {
@@ -390,8 +388,8 @@ class FlashlightViewModel(application: Application,
     }
 
     private fun vibrate(source: String) {
-        if (vibrator.pulse()) {
-            actuatorLog("VIBRATE ${VibrationActuator.PULSE_MS} ms")
+        if (vibrator.pulse(VIBRATION_MS)) {
+            actuatorLog("VIBRATE ${VIBRATION_MS} ms")
             persistEvent(source, "VIBRATE")
         } else {
             actuatorLog("VIBRATE unavailable: no vibrator")
@@ -400,7 +398,15 @@ class FlashlightViewModel(application: Application,
 
     /** Every actuator action also goes to Room so the history survives a restart. */
     private fun persistEvent(source: String, action: String) {
-        viewModelScope.launch { repository.logActuator(source, action) }
+        viewModelScope.launch {
+            try {
+                repository.logActuator(source, action)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                failure(error)
+            }
+        }
     }
 
     /** Actuator events go to Logcat (tag [ACTUATOR_TAG]) and to the on-screen actuator log, apart from the BLE terminal. */
@@ -430,17 +436,32 @@ class FlashlightViewModel(application: Application,
                     uploadedCount = it.uploadedCount + result.sent,
                     lastCloudKey = result.lastKey ?: it.lastCloudKey,
                     lastSyncTime = if (result.sent > 0) timeFormat.format(Date()) else it.lastSyncTime) }
+                result.uploadError?.let(::markPending)
                 if (wasPending && result.left == 0 && result.sent > 0) message("Pending readings sent: ${result.sent}")
             }
             .onFailure { error -> markPending(error) }
     }
 
+    private fun saveRule(rule: RuleSettings) {
+        viewModelScope.launch {
+            try {
+                settings.save(rule)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                detector.thresholdG = settings.rules.value.thresholdG
+                _state.update { it.copy(thresholdG = detector.thresholdG) }
+                failure(error)
+            }
+        }
+    }
+
     private fun markPending(error: Throwable) {
-        Log.i(CloudConfig.TAG, "PENDING ${error.javaClass.simpleName}: ${error.message}")
+        Log.w(CloudConfig.TAG, "Readings pending", error)
         _state.update { it.copy(syncStatus = SyncStatus.Pending) }
         if (!pendingNotified) {
             pendingNotified = true
-            message(if (error is OfflineException) "No network: readings kept as Pending" else "Cloud unavailable: readings kept as Pending")
+            message(if (error is OfflineException) "No network: readings kept as Pending" else "Something went wrong. Readings kept as Pending.")
         }
     }
 
@@ -455,7 +476,9 @@ class FlashlightViewModel(application: Application,
         message(text)
     }
     private suspend fun persistReading(reading:SensorReading):Boolean = try {
-        repository.record(reading); _state.update { it.copy(storageError=false) }; true
+        recordReading(reading)
+        _state.update { it.copy(storageError = false) }
+        true
     } catch(error:CancellationException) { throw error
     } catch(error:Exception) {
         Log.e(ACTUATOR_TAG,"Local persistence failed",error)
@@ -474,6 +497,7 @@ class FlashlightViewModel(application: Application,
     }
 
     companion object {
+        private const val VIBRATION_MS = 400L
         private const val OPERATION_TIMEOUT_MS = 5_000L
         const val ACTUATOR_TAG = "FlashlightActuator"
         const val ML_TAG = "FlashlightML"

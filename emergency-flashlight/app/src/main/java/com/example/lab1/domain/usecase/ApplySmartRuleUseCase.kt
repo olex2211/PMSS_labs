@@ -10,10 +10,3 @@ class ApplySmartRuleUseCase(private val engine: DecisionEngine = DecisionEngine(
         engine.onShake(settings.automatic, currentlyOn)?.let { it.copy(vibrate = it.vibrate && settings.vibrationEnabled) }
     fun onCommand(command: LightCommand, currentlyOn: Boolean) = engine.onCommand(command, currentlyOn)
 }
-class RecordReadingUseCase(private val repository: SensorRepository) {
-    suspend operator fun invoke(reading: SensorReading): Long {
-        require(listOf(reading.x, reading.y, reading.z, reading.magnitudeG).all { it.isFinite() })
-        require(reading.magnitudeG >= 0 && reading.timestamp >= 0)
-        return repository.record(reading)
-    }
-}

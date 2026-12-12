@@ -4,6 +4,9 @@ import com.example.lab1.presentation.dashboard.FlashlightViewModel
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
@@ -16,6 +19,17 @@ import org.junit.Test
 
 class FlashlightScreenTest {
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+
+    @Test fun tabsResolveTheirViewModelsAndSettingsRejectAnInvalidThreshold() {
+        rule.onNodeWithText("Analytics").performClick()
+        rule.onNodeWithText("History").assertIsDisplayed()
+        rule.onNodeWithText("Settings").performClick()
+        rule.onNode(hasSetTextAction()).performTextReplacement("999")
+        rule.onNodeWithText("Save smart rule").performScrollTo().performClick()
+        rule.onNodeWithText("Threshold must be between 1.5 and 3.5 g").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Dashboard").performClick()
+        rule.onNodeWithText("Shake to turn on the light").assertIsDisplayed()
+    }
 
     @Test fun simulatedLampSwitchesOffWhenActivityPauses() {
         lateinit var model: FlashlightViewModel

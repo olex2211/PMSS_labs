@@ -15,9 +15,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** Outcome of one sync pass: rows sent now, rows still waiting, key of the last stored cloud record. */
-
-
 /**
  * The only place that touches Room and the cloud. One instance lives in [com.example.lab1.FlashlightApp].
  * Rule: a row is written to Room first and uploaded afterwards; a failed upload leaves `synced = false`,
@@ -65,29 +62,31 @@ class DefaultSensorRepository(
      */
     override suspend fun syncPending(online: Boolean): Result<SyncResult> = withContext(ioDispatcher) {
         if (!online) return@withContext Result.failure(OfflineException())
-        syncLock.withLock {
-            var sent = 0
-            var lastKey: String? = null
-            var failure: Throwable? = null
-            while (failure == null) {
-                val batch = dao.unsynced(StorageConfig.SYNC_BATCH)
-                if (batch.isEmpty()) break
-                for (record in batch) {
-                    val result = attempt { api.upload(record.eventId, record.toPayload()) }
-                    if (result.isFailure) {
-                        failure = result.exceptionOrNull()
-                        break
+        attempt {
+            syncLock.withLock {
+                var sent = 0
+                var lastKey: String? = null
+                var failure: Throwable? = null
+                while (failure == null) {
+                    val batch = dao.unsynced(StorageConfig.SYNC_BATCH)
+                    if (batch.isEmpty()) break
+                    for (record in batch) {
+                        val result = attempt { api.upload(record.eventId, record.toPayload()) }
+                        if (result.isFailure) {
+                            failure = result.exceptionOrNull()
+                            break
+                        }
+                        dao.markSynced(record.id)
+                        lastKey = record.eventId
+                        sent++
                     }
-                    dao.markSynced(record.id)
-                    lastKey = record.eventId
-                    sent++
                 }
+                dao.trimSynced(StorageConfig.RETAIN_SYNCED)
+                // Unsynced rows are never silently removed.
+                val left = dao.pendingNow()
+                if (failure != null && sent == 0) throw failure
+                SyncResult(sent, left, lastKey, failure)
             }
-            dao.trimSynced(StorageConfig.RETAIN_SYNCED)
-            // Unsynced rows are never silently removed.
-            val left = dao.pendingNow()
-            val error = failure
-            if (error != null && sent == 0) Result.failure(error) else Result.success(SyncResult(sent, left, lastKey))
         }
     }
 
