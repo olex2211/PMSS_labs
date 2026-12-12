@@ -1,9 +1,10 @@
 package com.example.lab1.data.actuator
 
-import com.example.lab1.domain.model.*
-import com.example.lab1.domain.rule.*
-import com.example.lab1.data.local.*
-import com.example.lab1.data.remote.*
+import com.example.lab1.domain.model.TorchState
+import com.example.lab1.domain.repository.LightActuator
+import com.example.lab1.data.logging.AppLog
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 import android.Manifest
 import android.content.Context
@@ -18,14 +19,14 @@ import android.os.Looper
 /** Uses a simulated lamp on emulators and devices without a flash. */
 class FlashlightController(
     private val context: Context,
-    private val onState: (TorchState) -> Unit,
-) {
+) : LightActuator {
     private val manager = context.getSystemService(CameraManager::class.java)
     private val isEmulator = Build.HARDWARE in setOf("goldfish", "ranchu", "cutf") ||
         Build.FINGERPRINT.startsWith("generic") || Build.MODEL.contains("Emulator", ignoreCase = true)
     private val hasFlash = !isEmulator && context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH)
-    var state = TorchState(simulated = !hasFlash)
-        private set
+    private val mutableState = MutableStateFlow(TorchState(simulated = !hasFlash))
+    override val states = mutableState.asStateFlow()
+    override val state: TorchState get() = states.value
     private var cameraId: String? = null
     private var callbackRegistered = false
     private var requestedEnabled = false
@@ -54,20 +55,22 @@ class FlashlightController(
                     manager.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
                 }
                 if (cameraId == null) {
-                    state = state.copy(available = false, error = "No camera with a flash was found.")
+                    mutableState.value = state.copy(available = false, error = "No camera with a flash was found.")
                 } else {
                     manager.registerTorchCallback(callback, Handler(Looper.getMainLooper()))
                     callbackRegistered = true
                 }
             } catch (error: CameraAccessException) {
-                state = state.copy(available = false, error = "Unable to access the camera.")
+                AppLog.e("Flashlight", "Camera operation failed", error)
+                mutableState.value = state.copy(available = false, error = "Unable to access the camera.")
             } catch (error: SecurityException) {
-                state = state.copy(available = false, error = "Camera access is unavailable.")
+                AppLog.e("Flashlight", "Camera operation failed", error)
+                mutableState.value = state.copy(available = false, error = "Camera access is unavailable.")
             }
         }
     }
 
-    fun setEnabled(enabled: Boolean): Boolean {
+    override fun setEnabled(enabled: Boolean): Boolean {
         if (!hasFlash) {
             requestedEnabled = enabled
             publish(state.copy(enabled = enabled, error = null))
@@ -84,33 +87,35 @@ class FlashlightController(
             // The actual on/off state is confirmed by TorchCallback, not guessed here.
             true
         } catch (error: CameraAccessException) {
+            AppLog.e("Flashlight", "Camera operation failed", error)
             requestedEnabled = false
             publish(state.copy(error = "The flash is unavailable. Close the camera and try again."))
             false
         } catch (error: SecurityException) {
+            AppLog.e("Flashlight", "Camera operation failed", error)
             requestedEnabled = false
             publish(state.copy(error = "Grant camera access in the app settings."))
             false
         } catch (error: IllegalArgumentException) {
+            AppLog.e("Flashlight", "Camera operation failed", error)
             requestedEnabled = false
             publish(state.copy(error = "This device does not support flash control."))
             false
         }
     }
 
-    fun stop() {
+    override fun stop() {
         val wasRequested = requestedEnabled
         requestedEnabled = false
         if (state.enabled || wasRequested) setEnabled(false)
     }
 
-    fun close() {
+    override fun close() {
         stop()
         if (callbackRegistered) manager.unregisterTorchCallback(callback)
     }
 
     private fun publish(newState: TorchState) {
-        state = newState
-        onState(newState)
+        mutableState.value = newState
     }
 }

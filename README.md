@@ -2,6 +2,10 @@ Application: Emergency Flashlight
 Student: Oleksandr Posatskyi
 Variant: 16
 
+Open `emergency-flashlight` in Android Studio and run the debug variant on API 31 or newer.
+Debug builds use the Android debug signing key. Release signing uses a private
+`.signing/release.properties` file and keystore when present.
+
 ## Lab 7 Firebase configuration
 
 To enable cloud sync, set the project's Firebase client API key as `pmss.firebaseApiKey` in

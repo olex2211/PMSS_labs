@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.Flow
 
 class OfflineException : Exception("No network connection")
 class StorageLimitException : Exception("Storage queue is full. Sync pending readings before recording more history.")
-data class SyncResult(val sent: Int, val left: Int, val lastKey: String?)
+data class SyncResult(val sent: Int, val left: Int, val lastKey: String?, val uploadError: Throwable? = null)
 interface SensorRepository {
     val pending: Flow<Int>
     val totalRecords: Flow<Int>

@@ -15,12 +15,8 @@ data class TerminalEntry(val time: String = "", val message: String = "")
 
 data class FlashlightUiState(
     val latestRecords: List<com.example.lab1.domain.model.SensorReading> = emptyList(),
-    val thresholdText: String = "2.5",
-    val thresholdError: String? = null,
     val vibrationEnabled: Boolean = true,
     val bleAutomationEnabled: Boolean = true,
-    val desiredLight: Boolean? = null,
-    val ruleStatus: String = "NORMAL",
     val storageError: Boolean = false,
     val x: Float = 0f,
     val y: Float = 0f,
@@ -71,11 +67,6 @@ sealed interface FlashlightAction {
     data class AutomaticChanged(val enabled: Boolean) : FlashlightAction
     data class ThresholdChanged(val value: Float) : FlashlightAction
     data object SaveThreshold : FlashlightAction
-    data class ThresholdTextChanged(val value: String) : FlashlightAction
-    data object ResetSettings : FlashlightAction
-    data class VibrationChanged(val enabled: Boolean) : FlashlightAction
-    data class BleAutomationChanged(val enabled: Boolean) : FlashlightAction
-    data class LightChanged(val enabled: Boolean) : FlashlightAction
     data object ToggleLight : FlashlightAction
     data object RequestCamera : FlashlightAction
     data object PermissionResult : FlashlightAction

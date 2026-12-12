@@ -1,6 +1,6 @@
 package com.example.lab1.data.remote
 
-/** Cloud settings. The URL identifies the database and is not a secret; no API keys are used. */
+/** Database endpoint and sync intervals. FirebaseSession obtains its client key from BuildConfig. */
 object CloudConfig {
     const val BASE_URL = "https://emergency-flashlight-lab-7-default-rtdb.firebaseio.com/"
     const val DEVICE_ID = "emergency-flashlight-16"
